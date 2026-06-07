@@ -1,0 +1,4 @@
+node_modules
+.env
+
+# This file basically tells Git to never upload your node_modules folder and your .env file(which has secret API keys).
