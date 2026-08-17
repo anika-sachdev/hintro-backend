@@ -1,0 +1,41 @@
+require('dotenv').config();
+//loads the .env file into memory in order to access the database passwords.
+const express = require('express');
+const { Pool } = require('pg');
+const cors = require('cors');
+//Importing express (to catch and service requests), pg (to translate between postgres and server(javscript))
+//and cors (to let frontend and backend communicate when on different servers).
+const app = express();
+//The actuall server where everything would be done. Its like a container for everything happening, Like a physical server but virtual?
+app.use(cors());
+//Tells the server that allow backend and frontend to communicate at different ports that is allow requests from frontend to reach backend and vice versa.
+app.use(express.json());
+//Tells express that if a request comes to you with json data in its body like the {email,password},
+// turn it into a javascript object so that i can access it.
+const pool = new Pool({
+  user: process.env.DB_USER,
+  host: process.env.DB_HOST,
+  database: process.env.DB_NAME,
+  password: process.env.DB_PASSWORD,
+  port: process.env.DB_PORT,
+});
+//This is like basically creating an object that contains necessary information to connect to postgresql so that we can use this object directly to access the database.
+app.get('/health', (req, res) => {
+  res.json({ status: 'UP' });
+});
+//This route is used when the user goes to /health. When the user sends a get request, run this function.
+//The incoming request is 'req' and you send back the response in 'res' whatever json data you wanna send back as reponse.
+const PORT = process.env.PORT || 5000;
+app.get('/db-test', async (req, res) => {
+  try {
+    const result = await pool.query('SELECT NOW()');
+    res.json({ dbTime: result.rows[0].now });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Database connection failed' });
+  }
+});
+app.listen(PORT, () => {
+  console.log(`Server running on port ${PORT}`);
+});
+//app.listen is basically asking node.js to listen to any requests coming to the server.
