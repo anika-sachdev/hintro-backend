@@ -3,9 +3,11 @@ require('dotenv').config();
 const express = require('express');
 const { Pool } = require('pg');
 const cors = require('cors');
+const bcrypt=require('bcrypt');
 //Importing express (to catch and service requests), pg (to translate between postgres and server(javscript))
 //and cors (to let frontend and backend communicate when on different servers).
 const app = express();
+console.log("File loaded - signup route should exist");
 //The actuall server where everything would be done. Its like a container for everything happening, Like a physical server but virtual?
 app.use(cors());
 //Tells the server that allow backend and frontend to communicate at different ports that is allow requests from frontend to reach backend and vice versa.
@@ -18,6 +20,20 @@ const pool = new Pool({
   database: process.env.DB_NAME,
   password: process.env.DB_PASSWORD,
   port: process.env.DB_PORT,
+});
+app.post('/api/auth/signup',async (req,res) =>
+{
+    try{
+    const {email,password}=req.body;
+    const hashed_password=await bcrypt.hash(password,10);
+    const result=await pool.query('Insert into users (email,password_hash) values($1,$2) Returning id,email',[email,hashed_password]);
+    res.status(201).json({user:result.rows[0]});
+}
+catch(err)
+{
+    console.log(err);
+    res.status(500).json({error:'Signup Failed'});
+}
 });
 //This is like basically creating an object that contains necessary information to connect to postgresql so that we can use this object directly to access the database.
 app.get('/health', (req, res) => {
