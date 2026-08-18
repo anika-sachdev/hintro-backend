@@ -21,6 +21,36 @@ const pool = new Pool({
   password: process.env.DB_PASSWORD,
   port: process.env.DB_PORT,
 });
+function authenticateToken(req,res,next)
+{
+  const header=req.headers['authorization'];
+  if(!header)
+  {
+    return res.status(401).json({error:'Invalid'});
+  }
+  const token=header.split(' ')[1];
+  if(!token)
+  {
+    return res.status(401).json({error:'Invalid'});
+  }
+  const verify=jwt.verify(
+    token,
+    process.env.JWT_SECRET,
+    (err,decoded)=>
+    {
+      if(err)
+      {
+      return res.status(401).json({error:'Invalid'});
+      }
+      req.user={id:decoded.id,email:decoded.email};
+      next();
+    }
+  );
+}
+app.get('/api/profile',authenticateToken, async (req,res)=>
+{
+  return res.status(200).json(req.user);
+})
 app.post('/api/auth/signup',async (req,res) =>
 {
     try{
