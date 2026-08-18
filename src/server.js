@@ -51,6 +51,37 @@ app.get('/api/profile',authenticateToken, async (req,res)=>
 {
   return res.status(200).json(req.user);
 })
+app.post('/api/meetings',authenticateToken,async(req,res)=>
+{
+  try
+  {
+  const title=req.body.title;
+  const notes=req.body.notes;
+  const date=req.body.meeting_date;
+  const user_id=req.user.id;
+  const result=await pool.query('Insert into meetings(user_id,title,notes,meeting_date) values($1,$2,$3,$4) Returning user_id,title,notes,meeting_date',[user_id,title,notes,date]);
+  res.status(201).json({meeting:result.rows[0]});
+  }
+  catch(err)
+  {
+    console.error(err);
+    res.status(500).json({error:'Error storing meeting'});
+  }
+})
+app.get('/api/meetings',authenticateToken,async (req,res)=>
+{
+  try
+  {
+    const user_id=req.user.id;
+    const meeting_data=await pool.query('Select * from meetings where user_id=$1',[user_id]);
+    res.status(200).json(meeting_data.rows);
+  }
+  catch(err)
+  {
+    console.error(err);
+    res.status(500).json({error:'Error retreiving meetings'});
+  }
+})
 app.post('/api/auth/signup',async (req,res) =>
 {
     try{
