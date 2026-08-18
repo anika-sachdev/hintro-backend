@@ -4,10 +4,10 @@ const express = require('express');
 const { Pool } = require('pg');
 const cors = require('cors');
 const bcrypt=require('bcrypt');
+const jwt=require('jsonwebtoken');
 //Importing express (to catch and service requests), pg (to translate between postgres and server(javscript))
 //and cors (to let frontend and backend communicate when on different servers).
 const app = express();
-console.log("File loaded - signup route should exist");
 //The actuall server where everything would be done. Its like a container for everything happening, Like a physical server but virtual?
 app.use(cors());
 //Tells the server that allow backend and frontend to communicate at different ports that is allow requests from frontend to reach backend and vice versa.
@@ -35,6 +35,35 @@ catch(err)
     res.status(500).json({error:'Signup Failed'});
 }
 });
+app.post('/api/auth/login',async (req,res)=>
+{
+    try
+    {
+      const {email,password}=req.body;
+      const result=await pool.query('Select * from users WHERE email=$1',[email]);
+      if (result.rows.length==0)
+      {
+        return res.status(401).json({error:'Invalid email or password'});
+      }
+      const user=result.rows[0];
+      const passwordmatch=await bcrypt.compare(password,user.password_hash);
+      if(!passwordmatch)
+      {
+        return res.status(401).json({error:'Invalid email or password'});
+      }
+      const token=jwt.sign(
+        {id:user.id,email:user.email},
+        process.env.JWT_SECRET,
+        {expiresIn: '24h'}
+      );
+      res.json({token});
+        }
+        catch(err)
+        {
+          console.error(err);
+          res.status(500).json({error:'Login Failed'});
+        }
+})
 //This is like basically creating an object that contains necessary information to connect to postgresql so that we can use this object directly to access the database.
 app.get('/health', (req, res) => {
   res.json({ status: 'UP' });
