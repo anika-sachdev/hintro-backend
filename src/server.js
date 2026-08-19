@@ -59,7 +59,7 @@ app.post('/api/meetings',authenticateToken,async(req,res)=>
   const notes=req.body.notes;
   const date=req.body.meeting_date;
   const user_id=req.user.id;
-  const result=await pool.query('Insert into meetings(user_id,title,notes,meeting_date) values($1,$2,$3,$4) Returning user_id,title,notes,meeting_date',[user_id,title,notes,date]);
+  const result=await pool.query('Insert into meetings(user_id,title,notes,meeting_date) values($1,$2,$3,$4) Returning id,user_id,title,notes,meeting_date',[user_id,title,notes,date]);
   res.status(201).json({meeting:result.rows[0]});
   }
   catch(err)
@@ -81,6 +81,44 @@ app.get('/api/meetings',authenticateToken,async (req,res)=>
     console.error(err);
     res.status(500).json({error:'Error retreiving meetings'});
   }
+})
+app.get('/api/meetings/:id',authenticateToken, async (req,res)=>
+{
+  try
+  {
+  const meeting_id=req.params.id;
+  const user_id=req.user.id;
+  const result=await pool.query('Select * from meetings WHERE id=$1 and user_id=$2',[meeting_id,user_id]);
+  if(result.rows.length==0)
+  {
+    return res.status(404).json({error:'Error fetching meeting'});
+  }
+  res.status(200).json(result.rows[0]);
+}
+catch(err)
+{
+  console.error(err);
+  res.status(400).json({error:'Error'});
+}
+})
+app.delete('/api/meetings/:id',authenticateToken,async (req,res)=>
+{
+  try
+  {
+  const meeting_id=req.params.id;
+  const user_id=req.user.id;
+  const result=await pool.query('Delete from meetings WHERE id=$1 and user_id=$2 Returning *',[meeting_id,user_id]);
+  if(result.rows.length==0)
+  {
+    return res.status(404).json({error:'Error fetching meeting'});
+  }
+  res.status(200).json(result.rows[0]);
+}
+catch(err)
+{
+  console.error(err);
+  res.status(400).json({error:'Error'});
+}
 })
 app.post('/api/auth/signup',async (req,res) =>
 {
