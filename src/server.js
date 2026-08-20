@@ -112,7 +112,29 @@ app.delete('/api/meetings/:id',authenticateToken,async (req,res)=>
   {
     return res.status(404).json({error:'Error fetching meeting'});
   }
-  res.status(200).json(result.rows[0]);
+  res.status(201).json(result.rows[0]);
+}
+catch(err)
+{
+  console.error(err);
+  res.status(400).json({error:'Error'});
+}
+})
+app.post('/api/action-items',authenticateToken,async (req,res)=>
+{
+  try
+  {
+  const meeting_id=req.body.meeting_id;
+  const task=req.body.task;
+  const assignee=req.body.assignee;
+  const due_date=req.body.due_date;
+  const user_id=req.user.id;
+  const result=await pool.query('Insert into action_items(meeting_id,user_id,task,assignee,due_date) values ($1,$2,$3,$4,$5) Returning *',[meeting_id,user_id,task,assignee,due_date]);
+   if(result.rows.length==0)
+  {
+    return res.status(404).json({error:'Error storing meeting'});
+  }
+  res.status(201).json(result.rows[0]);
 }
 catch(err)
 {
