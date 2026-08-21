@@ -5,6 +5,7 @@ const { Pool } = require('pg');
 const cors = require('cors');
 const bcrypt=require('bcrypt');
 const jwt=require('jsonwebtoken');
+const { GoogleGenerativeAI } = require('@google/generative-ai');
 //Importing express (to catch and service requests), pg (to translate between postgres and server(javscript))
 //and cors (to let frontend and backend communicate when on different servers).
 const app = express();
@@ -21,6 +22,7 @@ const pool = new Pool({
   password: process.env.DB_PASSWORD,
   port: process.env.DB_PORT,
 });
+const genAI= new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
 function authenticateToken(req,res,next)
 {
   const header=req.headers['authorization'];
@@ -47,6 +49,64 @@ function authenticateToken(req,res,next)
     }
   );
 }
+app.post("/api/meetings/:id/analyse",authenticateToken, async(req,res)=>
+{
+  try
+  {
+    const meeting_id=req.params.id;
+    const user_id=req.user.id;
+    const result=await pool.query('Select * from meetings where id=$1 and user_id=$2',[meeting_id,user_id]);
+    if(result.rows.length===0)
+    {
+      return res.status(404).json({error:'Error fetching meeting'});
+    }
+    const meeting=result.rows[0];
+    const prompt = `You are analyzing meeting notes. Only use information explicitly present in the notes below. Do not invent names, tasks, or details not mentioned.
+
+Meeting notes:
+"""
+${meeting.notes}
+"""
+
+Respond ONLY with valid JSON in this exact structure, no markdown, no extra text:
+{
+  "summary": "one paragraph summary",
+  "actionItems": [
+    { "task": "...", "assignee": "..." }
+  ],
+  "decisions": ["..."],
+  "followUps": ["..."]
+}
+
+If there are no action items, decisions, or follow-ups, use empty arrays. If an assignee isn't mentioned, use "Unassigned".`;
+  const model=genAI.getGenerativeModel({model:'gemini-3.6-flash'});
+  const geminiResult=await model.generateContent(prompt);
+  const responseText=geminiResult.response.text();
+  const cleanText=responseText.replace(/```json|```/g, '').trim();
+  const analysis=JSON.parse(cleanText);
+  const savedActionItems=[];
+  for(const item of analysis.actionItems)
+  {
+    const inserted=await pool.query('Insert into action_items (meeting_id,user_id,task,assignee) values ($1,$2,$3,$4) Returning *',[meeting_id,user_id,item.task,item.assignee]);
+    savedActionItems.push(inserted.rows[0]);
+    }
+  res.status(200).json
+  (
+    {
+      meeting_id:meeting_id,
+      summary:analysis.summary,
+      actionItems:savedActionItems,
+      decisions:analysis.decisions,
+      followUps:analysis.followUps
+    }
+  )
+}
+  catch(err)
+  {
+    console.error(err);
+    res.status(500).json({error:'Error'});
+  }
+})
 app.get('/api/profile',authenticateToken, async (req,res)=>
 {
   return res.status(200).json(req.user);
@@ -156,6 +216,42 @@ catch(err)
     res.status(500).json({error:'Signup Failed'});
 }
 });
+app.get('/api/action-items',authenticateToken, async (req,res)=>
+{
+  try{
+  const user_id=req.user.id;
+  const meeting_id=req.query.meeting_id;
+  const status=req.query.status;
+  const assignee=req.query.assignee;
+  let base_query='Select * from action_items where user_id=$1';
+  let values_array=[user_id];
+  let placeholder_num=2;
+  if(status)
+  {
+    base_query=base_query+` AND status=$${placeholder_num}`;
+    values_array.push(status);
+    placeholder_num++;
+  }
+  if(meeting_id)
+  {
+    base_query=base_query+` AND meeting_id=$${placeholder_num}`;
+    values_array.push(meeting_id);
+    placeholder_num++;
+  }
+  if(assignee)
+  {
+    base_query=base_query+` AND assignee=$${placeholder_num}`;
+    values_array.push(assignee);
+    placeholder_num++;
+  }
+  const result=await pool.query(base_query,values_array);
+  res.status(200).json(result.rows);
+}
+  catch(err)
+  {
+    res.status(500).json({error:'Error fetching records'});
+  }
+})
 app.post('/api/auth/login',async (req,res)=>
 {
     try
@@ -201,6 +297,41 @@ app.get('/db-test', async (req, res) => {
     res.status(500).json({ error: 'Database connection failed' });
   }
 });
+app.get('/api/action-items/overdue',authenticateToken,async (req,res)=>
+{
+  try
+  {
+  const user_id=req.user.id;
+  const result=await pool.query("Select * from action_items where user_id=$1 and status!='COMPLETED' AND due_date<NOW()",[user_id]);
+  res.status(200).json(result.rows);
+}
+catch(err)
+{
+  console.error(err);
+  res.status(500).json({error:'Error fetching overdue items'});
+}})
+app.patch('/api/action-items/:id/status',authenticateToken,async (req,res)=>
+{
+  try
+  {
+    const id=req.params.id;
+    const user_id=req.user.id;
+    const status=req.body.status;
+    const result=await pool.query('Update action_items set status=$1 where id=$2 and user_id=$3 Returning *',[status,id,user_id]);
+    if(result.rows.length===0)
+    {
+      return res.status(404).json({error:'Error'});
+    }
+    res.status(200).json(result.rows[0]);
+  }
+  catch(err)
+  {
+    console.error(err)
+    {
+      res.status(500).json({error:'Error updating status'});
+    }
+  }
+})
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
