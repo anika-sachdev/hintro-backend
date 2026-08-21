@@ -5,6 +5,8 @@ const { Pool } = require('pg');
 const cors = require('cors');
 const bcrypt=require('bcrypt');
 const jwt=require('jsonwebtoken');
+const cron = require('node-cron');
+const axios = require('axios');
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 //Importing express (to catch and service requests), pg (to translate between postgres and server(javscript))
 //and cors (to let frontend and backend communicate when on different servers).
@@ -22,7 +24,6 @@ const pool = new Pool({
   password: process.env.DB_PASSWORD,
   port: process.env.DB_PORT,
 });
-const genAI= new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
 function authenticateToken(req,res,next)
 {
   const header=req.headers['authorization'];
@@ -49,6 +50,18 @@ function authenticateToken(req,res,next)
     }
   );
 }
+async function sendTelegramReminder(message) {
+  try {
+    const url = `https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendMessage`;
+    await axios.post(url, {
+      chat_id: process.env.TELEGRAM_CHAT_ID,
+      text: message
+    });
+  } catch (err) {
+    console.error('Telegram send failed:', err.message);
+  }
+}
+const genAI= new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
 app.post("/api/meetings/:id/analyse",authenticateToken, async(req,res)=>
 {
   try
@@ -332,6 +345,22 @@ app.patch('/api/action-items/:id/status',authenticateToken,async (req,res)=>
     }
   }
 })
+cron.schedule('0 * * * *', async () => {
+  console.log('Checking for overdue action items');
+  try {
+    const result = await pool.query(
+      "SELECT * FROM action_items WHERE status != 'COMPLETED' AND due_date < NOW()"
+    );
+
+    for (const item of result.rows) {
+      const message = `Reminder: "${item.task}" assigned to ${item.assignee} is overdue (was due ${item.due_date}).`;
+      await sendTelegramReminder(message);
+    }
+    console.log(`Sent ${result.rows.length} reminder(s).`);
+  } catch (err) {
+    console.error('Cron job error:', err);
+  }
+});
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
